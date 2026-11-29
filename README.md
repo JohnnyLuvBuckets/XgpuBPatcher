@@ -131,6 +131,24 @@ The 1214 / 122C / 10B8 values replace the calibration Cerbios would normally rea
 
 ---
 
+## Graphics artifacts with 256 Mbit RAM modules (optional fix)
+
+With Prehistoricman's 256 Mbit RAM modules (at 128 MB or 256 MB), some software shows rectangular artifacts: garbage along the top of the screen and misplaced blocks near the bottom right. So far this has been seen in Marvel: Ultimate Alliance and in some Cerbios boot animations. It does not happen with stock RAM chips, and RAM tests still pass.
+
+The artifacts come from the GPU's tiled surfaces with this memory layout, not from the BIOS patch. `xbe_notiling.py` works around them by turning off tiling in the game's own copy of D3D:
+
+```
+python xbe_notiling.py default.xbe
+```
+
+It writes `default_notiling.xbe` next to the original and never changes the input. Copy the game's `default.xbe` off the hard drive, patch it, and put the patched file back as `default.xbe` (keep the original as a backup). The same works for a boot animation XBE.
+
+- Each game has its own copy of D3D, so patch each affected game separately.
+- Turning tiling off can lower frame rates a little in heavy scenes.
+- If the script says the tile routine was not found, the game uses an unusual D3D build and nothing is written.
+
+---
+
 ## Hardware guides
 
 Board modifications needed after the GPU swap:
