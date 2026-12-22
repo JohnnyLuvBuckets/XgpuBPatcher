@@ -20,7 +20,7 @@ Stock Cerbios picks its memory and video setup from the board revision. A 1.0–
 - **1.2 / 1.3 (Conexant) with OEM RAM:** the same GPU check, plus Cerbios's own Conexant encoder setup after the 1.6 path (without it a 1.2/1.3 frags), the 1.4 64 MB calibration with memory-type byte C3 = 0x42, and stock pad values. The same image for 64 MB and 128 MB (the 128 MB donor values gave no picture on this board). Tested with both: boots to the dashboard and runs stable.
 - **1.4 (Focus encoder):** force16path + Focus init. The Focus encoder init only runs if a Focus encoder is detected.
 
-**Not supported:** Prehistoricman RAM modules (128 MB or 256 MB) and the 256MB Cerbios build. Only stock OEM RAM, in 4 or all 8 positions.
+**Not supported (Cerbios):** Prehistoricman RAM modules (128 MB or 256 MB) and the 256MB Cerbios build. Only stock OEM RAM, in 4 or all 8 positions. The PrometheOS section below does support 256 MB Prehistoricman modules on 1.4 boards.
 
 ---
 
@@ -48,6 +48,7 @@ python patch_128MB_OEM_v1.2-1.3.py  Cerbios_Hybrid_V3.1.0_Beta.bin      (1.2 / 1
 python patch_xblast_v1.0-1.1.py     XBlastOS_0.65_RAMTESTER.bin         (XBlast RAM tester, 1.0 / 1.1)
 python patch_xblast_v1.2-1.3.py     XBlastOS_0.65_RAMTESTER.bin         (XBlast RAM tester, 1.2 / 1.3)
 python patch_xblast_v1.4.py         XBlastOS_0.65_RAMTESTER.bin         (XBlast RAM tester, 1.4)
+python patch_prometheos.py          <PrometheOS .uf2 or .bin> <board> <ram>   (PrometheOS, see below)
 ```
 
 You can also drag the .bin onto the script, or double-click the script and paste the path. The patched file is saved next to the original.
@@ -167,3 +168,30 @@ Windows releases of `XgpuBPatcher.exe` are built automatically by [GitHub Action
 ## Disclaimer
 
 Provided as-is, with no warranty. Flashing a BIOS can leave a console unbootable if something goes wrong. Use at your own risk.
+
+
+---
+
+## PrometheOS (optional)
+
+PrometheOS carries its own copy of Cerbios. The app's section 6 (or `patch_prometheos.py`) finds that copy inside your PrometheOS image and applies the same transplant fixes as the Cerbios patch for the board and RAM you pick. It finds the block by its layout, not by a fixed file offset, and checks every entry before writing. If anything doesn't match, nothing is saved. **This tool does not include PrometheOS:** you supply your own image.
+
+**Accepted images:** PrometheOS 1.6.0 for Modxo (`.uf2` or `.bin`, any board: Pico, Pico 2, RP2040 Zero/Tiny, XIAO, YD, WeAct), for Xenium/OpenXenium, Aladdin, SmartXX, Xecuter and Xchanger (`.bin`), and the OpenXenium V25 image. A `.uf2` comes back as a `.uf2`; a `.bin` comes back as a `.bin`.
+
+```
+python patch_prometheos.py "Official Pico2 Prometheos V1.6.0.uf2" 1.4 256
+python patch_prometheos.py "Xenium Prometheos V1.6.0.bin" 1.0-1.1 128
+```
+board: `1.0-1.1`, `1.2-1.3` or `1.4`.  ram: `64`, `128` or `256` (256 is 1.4 only).
+
+What it changes inside PrometheOS's Cerbios:
+- the board and RAM fixes from the matching Cerbios patch above
+- all four RAM clock entries set to 133 MHz (0x330801, CPU 1400 MHz)
+- 256 MB only: the Focus path goes straight to the 256 MB code, and the 256 MB calibration table is always used
+
+| Board / RAM | Status |
+|---|---|
+| 1.4, 256 MB (8 Prehistoricman 256 Mbit modules) | Tested: PrometheOS 1.6.0 on a Pico 2 Modxo boots and runs at 133 MHz with these exact changes (that test image also had the eject check and boot delay). The OpenXenium V25 output is byte-identical to a hand-built image (MD5 `55ca2ba2c50f3b5f10ad5e16f88c0f19` from stock V25 `ec18d0885bb3ca2cd6178cffcfdb518a`); tested on an OpenXenium: boots |
+| 1.0 / 1.1, 1.2 / 1.3, 1.4 with 64 MB or 128 MB OEM | Same fixes as the tested Cerbios builds; not yet tested inside PrometheOS |
+
+Not included: the eject check and boot delay that were added by hand to some test images. Flash the result in place of your PrometheOS image, then enable 480p and 720p in the video settings.
