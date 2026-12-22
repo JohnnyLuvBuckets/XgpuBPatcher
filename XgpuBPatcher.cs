@@ -1,6 +1,7 @@
 // XGPU-B Transplant Cerbios Patcher
 // Patches a stock Cerbios 3.1.0 Hybrid Beta image (standard build) so a
-// transplanted 1.6 GPU (XGPU-B) works on a 1.0-1.4 board.
+// transplanted 1.6 GPU (XGPU-B) works on a 1.0-1.4 board. Also patches XBlast RAMTESTER and
+// PrometheOS (Modxo .uf2/.bin, Xenium/OpenXenium .bin) for the same board.
 //
 // Build on any Windows 10/11 PC (no install needed, uses the built-in .NET Framework compiler):
 //   C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /out:XgpuBPatcher.exe XgpuBPatcher.cs
@@ -18,10 +19,10 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("XGPU-B Transplant Cerbios Patcher")]
 [assembly: AssemblyProduct("XgpuBPatcher")]
-[assembly: AssemblyDescription("Patches stock Cerbios 3.1.0 for Xbox boards with a transplanted XGPU-B")]
+[assembly: AssemblyDescription("Patches stock Cerbios 3.1.0, XBlast and PrometheOS for Xbox boards with a transplanted XGPU-B")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 JohnnyLuvBuckets, MIT License")]
-[assembly: AssemblyVersion("1.8.1.0")]
-[assembly: AssemblyFileVersion("1.8.1.0")]
+[assembly: AssemblyVersion("1.9.0.0")]
+[assembly: AssemblyFileVersion("1.9.0.0")]
 
 namespace XgpuBPatcher
 {
@@ -375,6 +376,176 @@ namespace XgpuBPatcher
         }
     }
 
+    // PrometheOS carries its own copy of Cerbios (the "CERPUP" block). This finds that block by its
+    // layout, not by a fixed file offset, and applies the same transplant fixes as the Cerbios patcher,
+    // moved to where the entries sit inside PrometheOS's Cerbios. Accepts Modxo .uf2/.bin images and
+    // Xenium/OpenXenium (and other modchip) .bin images. Same logic as patch_prometheos.py.
+    static class PrometheosPatcher
+    {
+        const int CerpupSize = 0x40000, CerpupTagOff = 0x3FF92;
+        static readonly byte[] CerpupTag = Encoding.ASCII.GetBytes("CERPUP");
+        // cmp bl,0xD3 ... in the 2BL; byte 2 is the 256 MB calibration-table gate
+        static readonly byte[] GatePattern = Patch.Hex("80fbd35b7212807dff00750c");
+
+        public class Image
+        {
+            public byte[] Raw;      // the file as loaded
+            public byte[] Flat;     // flash contents (same as Raw for a .bin)
+            public bool IsUf2;
+            public uint Uf2Base;
+            public int Cerpup = -1; // offset of PrometheOS's Cerbios in Flat
+            public string Error;
+        }
+
+        static uint U32(byte[] d, int o) { return BitConverter.ToUInt32(d, o); }
+
+        public static Image Load(byte[] raw)
+        {
+            Image im = new Image(); im.Raw = raw;
+            if (raw.Length >= 512 && raw.Length % 512 == 0 && U32(raw, 0) == 0x0A324655)
+            {
+                im.IsUf2 = true;
+                uint lo = uint.MaxValue, hi = 0;
+                for (int i = 0; i < raw.Length; i += 512)
+                {
+                    if (U32(raw, i) != 0x0A324655 || U32(raw, i + 4) != 0x9E5D5157 || U32(raw, i + 508) != 0x0AB16F30 || U32(raw, i + 16) > 476)
+                    { im.Error = "Damaged UF2 file (block " + (i / 512) + ")."; return im; }
+                    uint a = U32(raw, i + 12), s = U32(raw, i + 16);
+                    if (a < lo) lo = a;
+                    if (a + s > hi) hi = a + s;
+                }
+                if (hi - lo > 64u * 1024 * 1024) { im.Error = "UF2 file covers an unexpected address range."; return im; }
+                im.Uf2Base = lo; im.Flat = new byte[hi - lo];
+                for (int i = 0; i < raw.Length; i += 512)
+                    Array.Copy(raw, i + 32, im.Flat, (int)(U32(raw, i + 12) - lo), (int)U32(raw, i + 16));
+            }
+            else im.Flat = (byte[])raw.Clone();
+
+            int found = 0;
+            for (int i = CerpupTagOff; i + CerpupTag.Length <= im.Flat.Length; i++)
+            {
+                if (!Patcher.Same(im.Flat, i, CerpupTag)) continue;
+                int b = i - CerpupTagOff;
+                if (b + CerpupSize > im.Flat.Length) continue;
+                im.Cerpup = b; found++;
+            }
+            if (found != 1) { im.Cerpup = -1; im.Error = found == 0 ? "No PrometheOS Cerbios block found. Is this a PrometheOS image?" : "More than one PrometheOS Cerbios block found."; return im; }
+            int c = im.Cerpup;
+            if (im.Flat[c + 0xDAF] != 9 || !Patcher.Same(im.Flat, c + 0xDB8, Patch.Hex("03c002100f32020000")) || !Patcher.Same(im.Flat, c + 0xDC1, Patch.Hex("03c802100f32020000")))
+                im.Error = "PrometheOS's Cerbios block doesn't have the expected layout (not a supported PrometheOS build).";
+            return im;
+        }
+
+        public static byte[] Save(Image im, byte[] flat)
+        {
+            if (!im.IsUf2) return flat;
+            byte[] o = (byte[])im.Raw.Clone();
+            for (int i = 0; i < o.Length; i += 512)
+                Array.Copy(flat, (int)(U32(o, i + 12) - im.Uf2Base), o, i + 32, (int)U32(o, i + 16));
+            return o;
+        }
+
+        // Stock Cerbios 3.1.0 offset -> PrometheOS Cerbios offset. PrometheOS's Cerbios has one entry
+        // inserted at 0x9B, three removed at 0xC08-0xC22, and its own RAM-size code where stock Cerbios's
+        // starts (0xDC1); jumps to 0xDC1 go to PrometheOS's RAM-size dispatch at 0xDAF.
+        static int Map(int o)
+        {
+            if (o < 0x9B) return o;
+            if (o < 0xC08) return o + 9;
+            if (o < 0xC23) throw new InvalidOperationException(string.Format("0x{0:X} is in a block PrometheOS removed", o));
+            if (o < 0xDC1) return o - 18;
+            if (o == 0xDC1) return 0xDAF;
+            throw new InvalidOperationException(string.Format("0x{0:X} is past the start of the RAM-size code", o));
+        }
+
+        static byte[] Translate(int off, byte[] e)
+        {
+            byte[] r = (byte[])e.Clone();
+            if (r[0] == 8 || r[0] == 9)   // jne / jmp: relative target in the last dword, from the next entry
+            {
+                int target = off + 9 + BitConverter.ToInt32(r, 5);
+                BitConverter.GetBytes(Map(target) - (Map(off) + 9)).CopyTo(r, 5);
+            }
+            return r;
+        }
+
+        static byte[] Jmp(int at, int target)
+        {
+            byte[] b = new byte[9]; b[0] = 9;
+            BitConverter.GetBytes(target - (at + 9)).CopyTo(b, 5);
+            return b;
+        }
+
+        // board: 0 = 1.0/1.1, 1 = 1.2/1.3, 2 = 1.4.  ramIndex: 0 = 64 MB stock, 1 = 128 MB OEM.
+        // big256: 8 Prehistoricman 256 Mbit modules (256 MB), 1.4 only.
+        public static List<Patch> Build(RamConfig[] rams, int board, int ramIndex, bool big256, byte[] cerpup)
+        {
+            List<Patch> p = new List<Patch>();
+            if (big256 && board != 2) return null;
+            int ri = big256 ? 1 : ramIndex;   // 256 MB: the 1.4 128 MB values (1214 = 68686868, 122C = AAAAAAAA, 10B8 = DDDD0000)
+            foreach (Patch s in Patcher.Build(rams[ri], board, ri))
+            {
+                int o = Map(s.Offset);
+                byte[] nw = Translate(s.Offset, s.New);
+                string why = s.Why;
+                if (big256 && (o == 0x9BF || o == 0xA07)) { nw = Jmp(o, 0xDB8); why += " (256 MB code)"; }
+                p.Add(new Patch(o, Translate(s.Offset, s.Old), nw, why));
+            }
+            if (big256 && cerpup != null && BitConverter.ToInt32(cerpup, 0xDAF + 5) != 0)   // Modxo builds skip the 256 MB code: run it
+            {
+                byte[] old = new byte[9]; Array.Copy(cerpup, 0xDAF, old, 0, 9);
+                p.Add(new Patch(0xDAF, old, Jmp(0xDAF, 0xDB8), "RAM-size dispatch runs the 256 MB code"));
+            }
+            return p;
+        }
+
+        // Returns null on success, or an error message. Patches the Cerbios block inside flat.
+        public static string Apply(Image im, byte[] flat, RamConfig[] rams, int board, int ramIndex, bool big256, StringBuilder log)
+        {
+            byte[] b = new byte[CerpupSize];
+            Array.Copy(flat, im.Cerpup, b, 0, CerpupSize);
+            List<Patch> pl;
+            try { pl = Build(rams, board, ramIndex, big256, b); }
+            catch (InvalidOperationException ex) { return "Internal error: " + ex.Message; }
+            if (pl == null) return "256 MB (Prehistoricman modules) is only supported on 1.4 boards.";
+            foreach (Patch q in pl)
+            {
+                if (Patcher.Same(b, q.Offset, q.New) && !Patcher.Same(q.Old, 0, q.New))
+                    return string.Format("0x{0:X4} in PrometheOS's Cerbios is already patched. Start from the original PrometheOS image.", q.Offset);
+                if (!Patcher.Same(b, q.Offset, q.Old))
+                    return string.Format("0x{0:X4} in PrometheOS's Cerbios has unexpected bytes. This is not a supported, unmodified PrometheOS image.", q.Offset);
+            }
+            List<int> clocks = new List<int>();
+            for (int o = 0xDAF; o < 0xF32; o += 9)
+                if (b[o] == 4 && U32(b, o + 1) == 0x8000036C) clocks.Add(o);
+            if (clocks.Count != 4) return "Couldn't find PrometheOS's four RAM clock entries.";
+            foreach (int o in clocks) { uint v = U32(b, o + 5) & 0xFFFFFF; if (v != 0x330801 && v != 0x230801) return "Unexpected RAM clock value in PrometheOS's Cerbios."; }
+            int gate = -1;
+            if (big256)
+            {
+                for (int i = 0; i + GatePattern.Length <= b.Length; i++)
+                    if (Patcher.Same(b, i, GatePattern)) { if (gate >= 0) return "The 256 MB calibration gate appears more than once."; gate = i + 2; }
+                if (gate < 0) return "Couldn't find the 256 MB calibration gate.";
+            }
+
+            foreach (Patch q in pl)
+            {
+                q.New.CopyTo(b, q.Offset);
+                log.AppendLine(string.Format("0x{0:X4}  {1}", q.Offset, q.Why));
+            }
+            List<string> cs = new List<string>();
+            foreach (int o in clocks)
+            {
+                uint v = (U32(b, o + 5) & 0xFF000000u) | 0x330801u;
+                BitConverter.GetBytes(v).CopyTo(b, o + 5); cs.Add(o.ToString("X4"));
+            }
+            log.AppendLine("0x" + string.Join("/0x", cs.ToArray()) + "  RAM clock 133 MHz (0x330801), CPU 1400 MHz");
+            if (big256) { b[gate] = 0xFF; log.AppendLine(string.Format("0x{0:X5}  256 MB calibration table always used (gate D3 -> FF)", gate)); }
+            Array.Copy(b, 0, flat, im.Cerpup, CerpupSize);
+            return null;
+        }
+    }
+
     class MainForm : Form
     {
         TextBox txtFile = new TextBox();
@@ -392,6 +563,12 @@ namespace XgpuBPatcher
         Label lblXb = new Label();
         Button btnXbPatch = new Button();
         byte[] xbImage;
+        TextBox txtPmFile = new TextBox();
+        Button btnPmBrowse = new Button();
+        CheckBox chkPm256 = new CheckBox();
+        Label lblPm = new Label();
+        Button btnPmPatch = new Button();
+        PrometheosPatcher.Image pmImage;
 
         static readonly RamConfig[] Rams = new RamConfig[] {
             new RamConfig("64 MB stock (OEM chips, 4 positions)", false, 0x88888888, 0x64646464, 0xDDDD0000, false,
@@ -402,9 +579,9 @@ namespace XgpuBPatcher
 
         public MainForm()
         {
-            Text = "XGPU-B Transplant Patcher (Cerbios + XBlast)";
+            Text = "XGPU-B Transplant Patcher (Cerbios + XBlast + PrometheOS)";
             Font = new Font("Segoe UI", 9f);
-            ClientSize = new Size(560, 640);
+            ClientSize = new Size(560, 780);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -437,9 +614,9 @@ namespace XgpuBPatcher
             cboRam.SelectedIndex = 0; cboRam.SelectedIndexChanged += OnChanged; Controls.Add(cboRam);
             y += 36;
 
-            txtInfo.SetBounds(14, y, 532, 150); txtInfo.Multiline = true; txtInfo.ReadOnly = true;
+            txtInfo.SetBounds(14, y, 532, 110); txtInfo.Multiline = true; txtInfo.ReadOnly = true;
             txtInfo.ScrollBars = ScrollBars.Vertical; txtInfo.BackColor = SystemColors.Window; Controls.Add(txtInfo);
-            y += 160;
+            y += 120;
 
             btnPatch.SetBounds(386, y, 160, 32); btnPatch.Text = "Patch Cerbios and save..."; btnPatch.Click += OnPatch; Controls.Add(btnPatch);
             y += 46;
@@ -454,6 +631,21 @@ namespace XgpuBPatcher
             lblXb.SetBounds(14, y, 532, 36); Controls.Add(lblXb);
             y += 40;
             btnXbPatch.SetBounds(386, y, 160, 32); btnXbPatch.Text = "Patch XBlast and save..."; btnXbPatch.Click += OnXbPatch; Controls.Add(btnXbPatch);
+            y += 46;
+
+            AddLabel("6. Optional: PrometheOS for the same board and RAM", 14, y); y += 22;
+            Label pmHint = new Label(); pmHint.SetBounds(14, y, 532, 20);
+            pmHint.Text = "PrometheOS image: Modxo .uf2/.bin (RP2040 Zero: boots unpredictably, esp. clones) or Xenium .bin.";
+            Controls.Add(pmHint); y += 22;
+            txtPmFile.SetBounds(14, y, 440, 24); txtPmFile.ReadOnly = true; Controls.Add(txtPmFile);
+            btnPmBrowse.SetBounds(462, y - 1, 84, 26); btnPmBrowse.Text = "Browse..."; btnPmBrowse.Click += OnPmBrowse; Controls.Add(btnPmBrowse);
+            y += 30;
+            chkPm256.SetBounds(14, y, 532, 22); chkPm256.Text = "256 MB: 8 Prehistoricman 256 Mbit modules (1.4 only; replaces the RAM choice above)";
+            chkPm256.CheckedChanged += OnChanged; Controls.Add(chkPm256);
+            y += 26;
+            lblPm.SetBounds(14, y, 532, 36); Controls.Add(lblPm);
+            y += 40;
+            btnPmPatch.SetBounds(386, y, 160, 32); btnPmPatch.Text = "Patch PrometheOS and save..."; btnPmPatch.Click += OnPmPatch; Controls.Add(btnPmPatch);
 
             UpdateState();
         }
@@ -515,6 +707,72 @@ namespace XgpuBPatcher
             txtInfo.Text = sb.ToString();
             btnPatch.Enabled = problem == null;
             UpdateXbState();
+            UpdatePmState();
+        }
+
+        string PmProblem()
+        {
+            if (chkPm256.Checked && cboBoard.SelectedIndex != 2) return "256 MB (Prehistoricman modules) is only supported on 1.4 boards.";
+            if (pmImage == null) return "Choose a PrometheOS image.";
+            if (pmImage.Error != null) return pmImage.Error;
+            return null;
+        }
+
+        static string PmStatus(int board, int ramIndex, bool big256)
+        {
+            if (big256) return "Tested: 1.4 board, 8 Prehistoricman 256 Mbit modules, PrometheOS 1.6.0 on a Pico 2 Modxo and V25 on an OpenXenium: both boot, RAM at 133 MHz (the Modxo test image also had an eject check and boot delay, which this doesn't add).";
+            return "Same fixes as the Cerbios build for this board and RAM, RAM at 133 MHz. Not yet tested inside PrometheOS: test before relying on it.";
+        }
+
+        void UpdatePmState()
+        {
+            string problem = PmProblem();
+            string s = PmStatus(cboBoard.SelectedIndex, cboRam.SelectedIndex, chkPm256.Checked);
+            if (problem == null) s = string.Format("Found PrometheOS's Cerbios at 0x{0:X} ({1}). ", pmImage.Cerpup, pmImage.IsUf2 ? "UF2" : "BIN") + s;
+            if (problem == null && txtPmFile.Text.IndexOf("RP2040 Zero", StringComparison.OrdinalIgnoreCase) >= 0)
+                s += " RP2040 Zero: boot behaviour is unpredictable on these boards, especially China clones.";
+            lblPm.Text = problem != null ? problem : s;
+            btnPmPatch.Enabled = problem == null;
+        }
+
+        void OnPmBrowse(object sender, EventArgs e)
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Filter = "PrometheOS image (*.uf2;*.bin)|*.uf2;*.bin|All files (*.*)|*.*";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try { pmImage = PrometheosPatcher.Load(File.ReadAllBytes(dlg.FileName)); txtPmFile.Text = dlg.FileName; }
+                catch (Exception ex)
+                {
+                    pmImage = null;
+                    MessageBox.Show(this, "Could not read the file:\r\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+            UpdatePmState();
+        }
+
+        void OnPmPatch(object sender, EventArgs e)
+        {
+            string problem = PmProblem();
+            if (problem != null) { MessageBox.Show(this, problem, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            byte[] flat = (byte[])pmImage.Flat.Clone();
+            StringBuilder log = new StringBuilder();
+            string err = PrometheosPatcher.Apply(pmImage, flat, Rams, cboBoard.SelectedIndex, cboRam.SelectedIndex, chkPm256.Checked, log);
+            if (err != null) { MessageBox.Show(this, err, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
+            byte[] d = PrometheosPatcher.Save(pmImage, flat);
+            string[] boardTag = new string[] { "v1.0-1.1", "v1.2-1.3", "v1.4" };
+            string ramTag = chkPm256.Checked ? "256MB" : (cboRam.SelectedIndex == 0 ? "64MB" : "128MB_OEM");
+            string ext = pmImage.IsUf2 ? ".uf2" : ".bin";
+            using (SaveFileDialog dlg = new SaveFileDialog())
+            {
+                dlg.Filter = pmImage.IsUf2 ? "UF2 image (*.uf2)|*.uf2" : "BIOS image (*.bin)|*.bin";
+                dlg.FileName = Path.GetFileNameWithoutExtension(txtPmFile.Text).Replace(' ', '_') + "_XGPUB_" + boardTag[cboBoard.SelectedIndex] + "_" + ramTag + ext;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try { File.WriteAllBytes(dlg.FileName, d); }
+                catch (Exception ex) { MessageBox.Show(this, "Could not save:\r\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
+                txtInfo.Text = "Saved " + dlg.FileName + "\r\n\r\nApplied inside PrometheOS's Cerbios:\r\n" + log.ToString() + "\r\nMD5: " + Patcher.Md5(d) +
+                               "\r\n\r\nFlash it in place of your PrometheOS image, then enable 480p and 720p in the video settings.";
+            }
         }
 
         string XbProblem()
