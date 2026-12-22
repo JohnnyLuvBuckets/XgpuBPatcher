@@ -194,4 +194,6 @@ What it changes inside PrometheOS's Cerbios:
 | 1.4, 256 MB (8 Prehistoricman 256 Mbit modules) | Tested: PrometheOS 1.6.0 on a Pico 2 Modxo boots and runs at 133 MHz with these exact changes (that test image also had the eject check and boot delay). The OpenXenium V25 output is byte-identical to a hand-built image (MD5 `55ca2ba2c50f3b5f10ad5e16f88c0f19` from stock V25 `ec18d0885bb3ca2cd6178cffcfdb518a`); tested on an OpenXenium: boots |
 | 1.0 / 1.1, 1.2 / 1.3, 1.4 with 64 MB or 128 MB OEM | Same fixes as the tested Cerbios builds; not yet tested inside PrometheOS |
 
+**RP2040 Zero / Tiny boards:** supported (use `RP2040 Zero & Tiny Prometheos V1.6.0.uf2`), but boot behaviour is unpredictable on these boards, especially China clones: random FRAGs and reboot loops have been seen with every BIOS, XBlast included, on a board where the same images boot reliably from a Pico 2. If you see that, try a Pico 2 (RP2350) Modxo before blaming the patch.
+
 Not included: the eject check and boot delay that were added by hand to some test images. Flash the result in place of your PrometheOS image, then enable 480p and 720p in the video settings.

@@ -635,7 +635,7 @@ namespace XgpuBPatcher
 
             AddLabel("6. Optional: PrometheOS for the same board and RAM", 14, y); y += 22;
             Label pmHint = new Label(); pmHint.SetBounds(14, y, 532, 20);
-            pmHint.Text = "Choose your PrometheOS image: Modxo (.uf2 or .bin) or Xenium / OpenXenium (.bin).";
+            pmHint.Text = "PrometheOS image: Modxo .uf2/.bin (RP2040 Zero: boots unpredictably, esp. clones) or Xenium .bin.";
             Controls.Add(pmHint); y += 22;
             txtPmFile.SetBounds(14, y, 440, 24); txtPmFile.ReadOnly = true; Controls.Add(txtPmFile);
             btnPmBrowse.SetBounds(462, y - 1, 84, 26); btnPmBrowse.Text = "Browse..."; btnPmBrowse.Click += OnPmBrowse; Controls.Add(btnPmBrowse);
@@ -729,6 +729,8 @@ namespace XgpuBPatcher
             string problem = PmProblem();
             string s = PmStatus(cboBoard.SelectedIndex, cboRam.SelectedIndex, chkPm256.Checked);
             if (problem == null) s = string.Format("Found PrometheOS's Cerbios at 0x{0:X} ({1}). ", pmImage.Cerpup, pmImage.IsUf2 ? "UF2" : "BIN") + s;
+            if (problem == null && txtPmFile.Text.IndexOf("RP2040 Zero", StringComparison.OrdinalIgnoreCase) >= 0)
+                s += " RP2040 Zero: boot behaviour is unpredictable on these boards, especially China clones.";
             lblPm.Text = problem != null ? problem : s;
             btnPmPatch.Enabled = problem == null;
         }
