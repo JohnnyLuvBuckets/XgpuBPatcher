@@ -4,6 +4,8 @@ Patches a **stock Cerbios 3.1.0 Hybrid Beta** image so an original Xbox with a *
 
 Stock Cerbios picks its memory and video setup from the board revision. A 1.0–1.4 board with an XGPU-B gets the wrong setup, which shows up as memory errors, FRAGs, wrong colours and freezes. This tool rewrites a handful of entries in Cerbios's startup table so the transplanted GPU gets the setup it needs.
 
+> **Using an HDMI board?** Set **Clock Phase** to **0** in X-HD-Config, or you'll see random white and red spots on the screen. See [After flashing](#after-flashing).
+
 **This tool does not include Cerbios.** You supply your own copy of the stock image and the patch is applied on your PC. Cerbios belongs to the Cerbios team; please don't redistribute patched images.
 
 ---
@@ -108,7 +110,7 @@ The app and scripts refuse to patch when:
 ## After flashing
 
 - **Enable 480p and 720p** in your dashboard's video settings. On transplant boards, 480i can drop the picture for a few seconds at a time. It's a known open issue that has been reported to the Cerbios team.
-- **HDMI kits with the X-HD Redux firmware:** if you see random coloured pixels (sparkles) over HDMI, run X-HD-Config and set **Clock Phase** to **0**. The firmware picks the clock phase for the board's encoder (Conexant or Focus), but the transplanted XGPU-B needs the 1.6 board's value. The setting is saved on the HDMI board.
+- **HDMI boards (X-HD Redux firmware): set Clock Phase to 0.** Run X-HD-Config and change **Clock Phase** to **0**. If you leave it unchanged, you'll get random white and red spots on the screen, mostly over detailed images such as game covers and textures. They look like a RAM fault, but RAM tests pass and changing RAM timings or clocks won't fix them. The firmware picks the clock phase for the board's own encoder (Conexant or Focus), but the transplanted XGPU-B needs the 1.6 board's value. The setting is saved on the HDMI board, so you only need to change it once.
 - Always flash with a way to recover, such as a spare modchip bank or a programmer.
 
 ---
