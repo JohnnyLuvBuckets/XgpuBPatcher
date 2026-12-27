@@ -6,8 +6,9 @@ Needs:         the STANDARD Cerbios build (Cerbios_Hybrid_V3.1.0_Beta.bin)
 
 Takes the 1.6 boot path only when the GPU reports revision D3 (XGPU-B), forces the
 calibration values and uses 1.0/1.1 pad values. No encoder changes. Based on the verified
-1.0/1.1 64 MB "Cerbios_3.1.0_gpurev_fixedcal2" build, with 1214 = AAAAAAAA and 122C = AAAAAAAA
-for 128 MB. Tested on cold boots: AAAAAAAA was the most stable (68686868 fragged 7 of 10).
+1.0/1.1 64 MB "Cerbios_3.1.0_gpurev_fixedcal2" build, with 1214 = AAAAAAAA and 122C = 88888888
+for 128 MB. Tested on cold boots after unplugging the power: 0 frags in 10. With 122C = AAAAAAAA the
+first boot or two after unplugging fragged, and 1214 = 68686868 fragged 7 of 10.
 
 Usage:  python patch_128MB_OEM_v1.0-1.1.py Cerbios_Hybrid_V3.1.0_Beta.bin [output.bin]
         (or run it with no arguments / drag the .bin onto it and it will ask)
@@ -27,7 +28,7 @@ PATCHES = [
     (0x17C, "1100c00000ff000000", "06ff00000000000000", "Mask GPU revision byte"),
     (0x185, "0900000000c9060000", "08d3000000c9060000", "Take the 1.6 path only for an XGPU-B (rev D3)"),
     (0x57E, "060000ffff00000000", "06000000000000dddd", "0x10B8 = DDDD0000"),
-    (0x5BD, "024812000f00000000", "0600000000aaaaaaaa", "0x122C = AAAAAAAA"),
+    (0x5BD, "024812000f00000000", "060000000088888888", "0x122C = 88888888"),
     (0x5E1, "024812000f00000000", "0600000000aaaaaaaa", "0x1214 = AAAAAAAA"),
     (0x72E, "033012000fffffffff", "033012000ff8f8f8f8", "Pad 0x1230 = F8F8F8F8"),
     (0x737, "033412000faaaaaaaa", "033412000f87878787", "Pad 0x1234 = 87878787"),
